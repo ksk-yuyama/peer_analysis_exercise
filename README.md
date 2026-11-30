@@ -95,7 +95,7 @@ https://drive.google.com/drive/folders/1CTaR6hy6mxfkm7wEv5JGVTmbFFhFgc0e
 - エディタ：https://script.google.com/d/1-RzbHQ_10R3MjsxPLDyeW1YVJpfhqUYUZojNMQK5d5JCiFL4RTlvPpzm/edit
 - 更新するとき：`clasp push` → `clasp create-deployment -i AKfycbygocm9MDdqSNS7ezoQWTWDL1fMmeHJTgd2WfpKqHJgY1jiqCpOkePA7qOSt4znZV2LPg -d "説明"`（URLを変えない）
 - 配るときは「社用アカウントで開いてください」と添える
-- **残り（湯山さん）**：エディタで `setupSheets` を実行して権限を承認／2〜3人で通しで試す／GitHub の非公開リポジトリを作る
+- **残り（湯山さん）**：エディタで `setupSheets` を実行して権限を承認／2〜3人で通しで試す
 
 ### 初回の公開手順（湯山さんのアカウントで）
 
@@ -109,7 +109,13 @@ https://drive.google.com/drive/folders/1CTaR6hy6mxfkm7wEv5JGVTmbFFhFgc0e
 
 ## GitHub
 
-湯山さん個人の非公開リポジトリに、**このフォルダだけ**を `git subtree push` で送る（リポジトリは湯山さんが作る）。`git push` で main を送らない。
+https://github.com/ksk-yuyama/peer_analysis_exercise （非公開・湯山さん個人）。**このフォルダだけ**を送る。aoi-marketing のルートで：
+
+```bash
+git subtree push --prefix=apps-script/peer-analysis peer-analysis main
+```
+
+`git push` で main を送らない（マーケのリポジトリ全体が出る）。2026-11-30 に初回を送った
 
 ## 決まったこと（2026-11-30 湯山さん「推奨どおりでOK」）
 
