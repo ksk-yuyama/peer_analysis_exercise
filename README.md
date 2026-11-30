@@ -95,7 +95,8 @@ https://drive.google.com/drive/folders/1CTaR6hy6mxfkm7wEv5JGVTmbFFhFgc0e
 - エディタ：https://script.google.com/d/1-RzbHQ_10R3MjsxPLDyeW1YVJpfhqUYUZojNMQK5d5JCiFL4RTlvPpzm/edit
 - 更新するとき：`clasp push` → `clasp create-deployment -i AKfycbygocm9MDdqSNS7ezoQWTWDL1fMmeHJTgd2WfpKqHJgY1jiqCpOkePA7qOSt4znZV2LPg -d "説明"`（URLを変えない）
 - 配るときは「社用アカウントで開いてください」と添える
-- **残り（湯山さん）**：エディタで `setupSheets` を実行して権限を承認／2〜3人で通しで試す
+- シート：`2026_MK_他己分析ワーク`（`1xF4SJiH1nG1YWY9axo4zOF-Xlz56kBibTVsHyJvpwF4`。湯山さんのマイドライブ・共有なし）。2026-11-30 setupSheets 済み（カード30枚）
+- **残り**：「ワークを終える」まで通した確認（2026-12-01 時点で「回」「結果」はまだ空）
 
 ### 初回の公開手順（湯山さんのアカウントで）
 
