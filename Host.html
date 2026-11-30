@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8" />
+  <title>進行役｜他己分析ワーク</title>
+  <?!= include_('Styles') ?>
+  <?!= include_('Logo') ?>
+  <style>
+    @keyframes pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    .animate-pop { animation: pop 0.3s ease-out forwards; }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-800">
+  <header class="bg-slate-900 text-white">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="px-2 py-1 rounded-lg bg-white/10 text-xs font-extrabold">🎛️ 進行役</span>
+        <h1 id="h-title" class="text-base sm:text-lg font-extrabold truncate">他己分析ワーク</h1>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <span id="h-status" class="text-[11px] text-slate-400"></span>
+        <span id="h-timer" class="hidden font-mono text-2xl font-extrabold text-amber-300">--:--</span>
+      </div>
+    </div>
+  </header>
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 items-center pointer-events-none"></div>
+  <main id="h-main" class="max-w-6xl mx-auto px-4 py-6"><p class="py-20 text-center text-slate-500">読み込んでいます…</p></main>
+
+<script>
+/* 進行役の画面。サーバーの関数・定数と名前がぶつからないよう、Host の中に置く */
+const Host = (() => {
+  const STEPS = [
+    { num: 1, title: 'ルール確認・参加', sec: 120, say: '参加者に、URLを開いて表示名を入れてもらいます。そろったら次へ。' },
+    { num: 2, title: '自分の強み3枚', sec: 180, say: '自分の強みカードを3枚。誰にも見えません。' },
+    { num: 3, title: '他者の強み', sec: 360, say: '担当の人に3枚ずつ。誰が選んだかは伏せて集計します。' },
+    { num: 4, title: '予想タイム', sec: 180, say: '「自分はどれを選ばれたと思うか」を3枚。' },
+    { num: 5, title: '一斉開示', sec: 180, say: '合図をして「一斉開示」。近くの人と一言ずつ感想を。' },
+    { num: 6, title: 'コピー＆却下', sec: 360, say: '自分のコピー、相手へのコピー、届いたコピーの承認・却下。' },
+    { num: 7, title: 'クイズ＆決定', sec: 300, say: 'この画面を映して、誰のコピーかを当てます。最終コピーを選んでもらいます。' },
+    { num: 8, title: '1on1シート', sec: 120, say: 'シートを見て締め。最後に「ワークを終える」を押します。' }
+  ];
+  const H = { list: null, sid: '', st: null, offset: 0, busy: false, quiz: null, qi: 0, qOpen: false, newName: '', closedCount: null, fails: 0 };
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+  const call = (name, ...args) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[name](...args));
+  const MSG = { TOO_FEW: '参加者が2人以上いないと割り当てられません。', REVEAL_FIRST: '先にステップ5で「一斉開示」を押してください。', STEP_CLOSED: 'いまのステップではできない操作です。', TOO_MANY_OPEN: '開いたままのワークが多すぎます。終えてから作ってください。', UNAUTHORIZED: '進行役のアカウントではありません。', BUSY: '混み合っています。もう一度押してください。', NOT_CONFIGURED: 'setupSheets がまだです（エディタで実行してください）。' };
+  const errMsg = e => { const m = String((e && e.message) || e).match(/([A-Z_]{4,})/); return (m && MSG[m[1]]) || '通信できませんでした。もう一度押してください。'; };
+  function toast(msg, bad) {
+    const el = document.createElement('div');
+    el.className = 'px-4 py-2.5 rounded-xl text-white text-sm font-bold shadow-lg ' + (bad ? 'bg-rose-600' : 'bg-slate-800');
+    el.textContent = msg; document.getElementById('toast').appendChild(el); setTimeout(() => el.remove(), 3500);
+  }
+
+  async function start() {
+    try { H.list = await call('hostList'); } catch (e) { return main(`<p class="py-20 text-center font-bold text-rose-600">${esc(errMsg(e))}</p>`); }
+    render();
+    setInterval(tick, 1000);
+    loop();
+  }
+  function main(html) { document.getElementById('h-main').innerHTML = html; }
+
+  async function loop() {
+    if (H.sid && !(H.st && H.st.closed)) {
+      try {
+        const st = await call('hostState', H.sid);
+        H.fails = 0;
+        const stepChanged = !H.st || H.st.step !== st.step;
+        H.st = st; H.offset = st.now - Date.now();
+        if (stepChanged || !document.getElementById('progress')) render(); else renderProgress();
+        document.getElementById('h-status').textContent = '更新 ' + new Date().toLocaleTimeString('ja-JP');
+      } catch (e) {
+        H.fails++;
+        if (H.fails >= 3) document.getElementById('h-status').textContent = '通信できていません';
+      }
+    }
+    setTimeout(loop, 4000);
+  }
+
+  async function act(fn, ...args) {
+    if (H.busy) return;
+    H.busy = true; render();
+    try { const st = await call(fn, ...args); if (st && st.rows) { H.st = st; H.offset = st.now - Date.now(); } H.busy = false; render(); return st; }
+    catch (e) { H.busy = false; render(); toast(errMsg(e), true); return null; }
+  }
+
+  const handlers = {
+    create: async () => {
+      const st = await act('hostCreate', H.newName);
+      if (st) { H.sid = st.id; H.newName = ''; render(); }
+    },
+    open: async el => {
+      H.sid = el.dataset.id; H.st = null; H.quiz = null; H.closedCount = null;
+      main('<p class="py-20 text-center text-slate-500">読み込んでいます…</p>');
+      try { H.st = await call('hostState', H.sid); H.offset = H.st.now - Date.now(); render(); if (H.st.step === 7) loadQuiz(); }
+      catch (e) { toast(errMsg(e), true); H.sid = ''; render(); }
+    },
+    back: async () => { H.sid = ''; H.st = null; H.quiz = null; H.closedCount = null; H.list = await call('hostList').catch(() => H.list); render(); },
+    next: async () => {
+      const s = H.st.step;
+      if (s === 2 && !H.st.assigned && !confirm(`いまの参加者 ${H.st.rows.length}名で担当を割り当てます。このあと参加した人は、他の人のカード選びはお休みになります。進めますか？`)) return;
+      if (s === 5 && !H.st.revealed) return toast('先に「一斉開示」を押してください', true);
+      await act('hostSetStep', H.sid, s + 1);
+      if (s + 1 === 7) loadQuiz();
+    },
+    prev: async () => { if (confirm('ひとつ前のステップに戻しますか？（入力は消えません）')) await act('hostSetStep', H.sid, H.st.step - 1); },
+    reveal: async () => { if (confirm('全員の画面に、ギャップマップを一斉に開きます。')) { const st = await act('hostReveal', H.sid); if (st) toast('一斉開示しました！'); } },
+    reassign: async () => { if (confirm('割り当てをやり直します。他の人へのカード選びは、全員分が消えます。遅れて来た人を入れるときに使います。')) await act('hostReassign', H.sid); },
+    quizLoad: () => loadQuiz(),
+    quizOpen: () => { H.qOpen = true; render(); },
+    quizNext: () => { H.qi = Math.min(H.qi + 1, H.quiz.length - 1); H.qOpen = false; render(); },
+    quizPrev: () => { H.qi = Math.max(H.qi - 1, 0); H.qOpen = false; render(); },
+    close: async () => {
+      if (!confirm('ワークを終えます。本人ごとの結果を「結果」シートに書き、ワーク中のデータ（誰が誰に付けたか）を消します。元に戻せません。')) return;
+      if (H.busy) return;
+      H.busy = true; render();
+      try { const r = await call('hostClose', H.sid); H.closedCount = r.count; H.st.closed = true; }
+      catch (e) { toast(errMsg(e), true); }
+      H.busy = false; render();
+    }
+  };
+  async function loadQuiz() {
+    try { H.quiz = await call('hostQuiz', H.sid); H.qi = 0; H.qOpen = false; render(); } catch (e) { toast(errMsg(e), true); }
+  }
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    e.preventDefault();
+    handlers[el.dataset.act] && handlers[el.dataset.act](el);
+  });
+  document.addEventListener('input', e => { if (e.target.id === 'new-name') H.newName = e.target.value; });
+
+  function tick() {
+    const el = document.getElementById('h-timer');
+    if (!H.st || H.st.closed) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const left = Math.round(STEPS[H.st.step - 1].sec - ((Date.now() + H.offset) - H.st.stepAt) / 1000);
+    const a = Math.max(0, left);
+    el.textContent = String(Math.floor(a / 60)).padStart(2, '0') + ':' + String(a % 60).padStart(2, '0');
+    el.className = 'font-mono text-2xl font-extrabold ' + (left <= 0 ? 'text-rose-400' : 'text-amber-300');
+  }
+
+  function render() {
+    document.getElementById('h-title').textContent = H.st ? H.st.name : '他己分析ワーク';
+    if (!H.sid) return main(listView());
+    if (!H.st) return;
+    if (H.st.closed) return main(`<div class="max-w-lg mx-auto py-16 text-center bg-white rounded-3xl shadow p-8"><div class="text-4xl mb-3">🎉</div><h2 class="text-xl font-extrabold">ワークを終えました</h2>
+      <p class="mt-2 text-sm text-slate-600">${H.closedCount != null ? H.closedCount + '名分の結果をシート「結果」に書きました。' : 'この回は終わっています。'}参加者は「これまでの結果」から見返せます。</p>
+      <button data-act="back" class="mt-6 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold">回の一覧へ</button></div>`);
+    main(sessionView());
+  }
+
+  function listView() {
+    const list = H.list || [];
+    return `<div class="max-w-2xl mx-auto space-y-6">
+      <div class="bg-white rounded-3xl shadow p-6"><h2 class="text-lg font-extrabold mb-3">新しいワークを開く</h2>
+        <div class="flex flex-col sm:flex-row gap-2"><input id="new-name" maxlength="40" value="${esc(H.newName)}" placeholder="回の名前（例：12月 全体会議）" class="flex-1 px-4 py-3 rounded-xl border border-slate-300 text-base font-bold" />
+        <button data-act="create" ${H.busy ? 'disabled' : ''} class="px-6 py-3 rounded-xl bg-indigo-600 text-white font-extrabold">${H.busy ? '作成中…' : '開く'}</button></div>
+        <p class="mt-2 text-xs text-slate-500">開くと、参加者の画面（URLの「?mode=host」を外したもの）に、この回が出ます。</p></div>
+      <div class="bg-white rounded-3xl shadow p-6"><h2 class="text-lg font-extrabold mb-3">開いているワーク</h2>
+        ${list.length ? `<div class="space-y-2">${list.map(s => `<button data-act="open" data-id="${esc(s.id)}" class="w-full text-left px-4 py-3 rounded-xl border-2 border-slate-200 hover:border-indigo-400 flex items-center justify-between"><span class="font-extrabold">${esc(s.name)}</span><span class="text-xs text-slate-500">ステップ${s.step}・${s.count}名</span></button>`).join('')}</div>` : '<p class="text-sm text-slate-500">ありません。</p>'}</div></div>`;
+  }
+
+  function stepBar(cur) {
+    return `<div class="grid grid-cols-4 sm:grid-cols-8 gap-1.5">${STEPS.map(s => `<div class="px-2 py-2 rounded-xl text-center ${s.num === cur ? 'bg-indigo-600 text-white' : s.num < cur ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-400'}">
+      <div class="text-[10px] font-bold">STEP ${s.num}</div><div class="text-[11px] font-extrabold leading-tight">${s.title}</div></div>`).join('')}</div>`;
+  }
+
+  function counts() {
+    const r = H.st.rows, n = r.length, st = H.st.step;
+    const pct = (a, b) => `${a}/${b}`;
+    if (st === 1) return `参加 ${n}名`;
+    if (st === 2) return `自分の3枚：${pct(r.filter(x => x.self).length, n)}名`;
+    if (st === 3) return `他者のカード：${pct(r.filter(x => x.peerTotal && x.peerDone === x.peerTotal).length, r.filter(x => x.peerTotal).length)}名が担当分を完了`;
+    if (st === 4) return `予想：${pct(r.filter(x => x.guess).length, n)}名`;
+    if (st === 5) return H.st.revealed ? '開示しました' : `他者のカード ${pct(r.filter(x => x.peerTotal && x.peerDone === x.peerTotal).length, r.filter(x => x.peerTotal).length)}名・予想 ${pct(r.filter(x => x.guess).length, n)}名`;
+    if (st === 6) return `自分のコピー ${pct(r.filter(x => x.selfCopy).length, n)}・贈るコピー ${pct(r.filter(x => x.copyTotal && x.copyDone === x.copyTotal).length, r.filter(x => x.copyTotal).length)}・届いたものを確かめた ${pct(r.filter(x => x.received && x.decided === x.received).length, r.filter(x => x.received).length)}`;
+    if (st === 7) return `最終コピーを選んだ ${pct(r.filter(x => x.final).length, n)}名`;
+    return `参加 ${n}名`;
+  }
+  const mark = ok => ok ? '<span class="text-emerald-600 font-extrabold">✓</span>' : '<span class="text-slate-300">・</span>';
+  function progressHtml() {
+    const rows = H.st.rows;
+    return `<div class="flex items-center justify-between mb-2"><h3 class="font-extrabold">参加者 ${rows.length}名</h3><span class="text-sm font-extrabold text-indigo-700">${counts()}</span></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-[11px] text-slate-500 text-left"><th class="py-1 pr-2">名前</th><th class="px-1">自分</th><th class="px-1">他者</th><th class="px-1">予想</th><th class="px-1">自コピー</th><th class="px-1">贈る</th><th class="px-1">届いた確認</th><th class="px-1">最終</th></tr></thead>
+      <tbody>${rows.map(x => `<tr class="border-t border-slate-100"><td class="py-1.5 pr-2 font-bold">${esc(x.name)}${x.late ? ' <span class="text-[10px] text-amber-600">遅れて参加</span>' : ''}</td>
+        <td class="px-1">${mark(x.self)}</td><td class="px-1 text-xs">${x.peerTotal ? x.peerDone + '/' + x.peerTotal : '-'}</td><td class="px-1">${mark(x.guess)}</td>
+        <td class="px-1">${mark(x.selfCopy)}</td><td class="px-1 text-xs">${x.copyTotal ? x.copyDone + '/' + x.copyTotal : '-'}</td><td class="px-1 text-xs">${x.received ? x.decided + '/' + x.received : '-'}</td><td class="px-1">${mark(x.final)}</td></tr>`).join('')}</tbody></table></div>
+      ${rows.length ? '' : '<p class="text-sm text-slate-500 py-4 text-center">まだ誰も参加していません。参加者にURLを開いてもらいましょう。</p>'}`;
+  }
+  function renderProgress() { const el = document.getElementById('progress'); if (el) el.innerHTML = progressHtml(); }
+
+  function quizHtml() {
+    if (!H.quiz) return `<div class="text-center py-6"><button data-act="quizLoad" class="px-6 py-3 rounded-xl bg-amber-500 text-white font-extrabold">クイズを準備する</button></div>`;
+    if (!H.quiz.length) return `<div class="text-center py-6"><p class="font-bold text-slate-600">承認されたコピーがまだありません。</p><button data-act="quizLoad" class="mt-3 px-5 py-2 rounded-xl border font-bold">読み直す</button></div>`;
+    const q = H.quiz[H.qi];
+    return `<div class="text-center">
+      <div class="text-sm font-extrabold text-amber-700 mb-2">第${H.qi + 1}問 / ${H.quiz.length}問｜${esc(q.type)}</div>
+      <div class="animate-pop text-3xl sm:text-5xl font-extrabold text-slate-900 leading-snug py-6">「${esc(q.text)}」</div>
+      <div class="text-lg font-bold text-slate-500 mb-4">これは、誰のコピー？</div>
+      ${H.qOpen ? `<div class="animate-pop text-4xl sm:text-6xl font-extrabold text-indigo-700 mb-6">${esc(q.name)}さん</div>` : `<button data-act="quizOpen" class="mb-6 px-8 py-4 rounded-2xl bg-indigo-600 text-white text-xl font-extrabold">答えを見る</button>`}
+      <div class="flex justify-center gap-3"><button data-act="quizPrev" ${H.qi === 0 ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl border font-bold ${H.qi === 0 ? 'opacity-40' : ''}">← 前へ</button>
+        <button data-act="quizNext" ${H.qi >= H.quiz.length - 1 ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl bg-slate-900 text-white font-bold ${H.qi >= H.quiz.length - 1 ? 'opacity-40' : ''}">次へ →</button>
+        <button data-act="quizLoad" class="px-4 py-2.5 rounded-xl border text-sm font-bold">読み直す</button></div></div>`;
+  }
+
+  function sessionView() {
+    const st = H.st, s = STEPS[st.step - 1], b = H.busy ? 'disabled' : '';
+    let action = '';
+    if (st.step === 3 && st.assigned) action += `<button data-act="reassign" ${b} class="px-4 py-3 rounded-xl border-2 border-amber-400 text-amber-800 font-extrabold">割り当てをやり直す</button>`;
+    if (st.step === 5 && !st.revealed) action += `<button data-act="reveal" ${b} class="px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-600 text-white text-lg font-extrabold shadow-lg">🎉 一斉開示する</button>`;
+    if (st.step === 8) action += `<button data-act="close" ${b} class="px-6 py-3 rounded-xl bg-rose-600 text-white font-extrabold">ワークを終える（結果を記録）</button>`;
+    const nextLabel = st.step === 2 && !st.assigned ? '参加を締めて割り当て → STEP 3' : 'STEP ' + (st.step + 1) + '「' + (STEPS[st.step] || {}).title + '」へ →';
+    return `<div class="space-y-5">
+      <div class="flex items-center justify-between gap-2"><button data-act="back" class="text-sm font-bold text-slate-500">← 回の一覧</button><span class="text-xs text-slate-500">参加者のURL：この画面のURLから「?mode=host」を外したもの</span></div>
+      ${stepBar(st.step)}
+      <div class="bg-white rounded-3xl shadow p-6">
+        <div class="text-sm font-extrabold text-indigo-600">STEP ${st.step}</div>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900">${s.title}</h2>
+        <p class="mt-1 text-slate-600">${s.say}</p>
+        <div class="mt-5 flex flex-wrap items-center gap-3">
+          ${st.step > 1 ? `<button data-act="prev" ${b} class="px-4 py-3 rounded-xl border font-bold text-slate-600">← 戻す</button>` : ''}
+          ${action}
+          ${st.step < 8 ? `<button data-act="next" ${b} class="px-6 py-3 rounded-xl bg-indigo-600 text-white font-extrabold ${st.step === 5 && !st.revealed ? 'opacity-40' : ''}">${H.busy ? '送っています…' : nextLabel}</button>` : ''}
+        </div></div>
+      ${st.step === 7 ? `<div class="bg-white rounded-3xl shadow p-6">${quizHtml()}</div>` : ''}
+      <div id="progress" class="bg-white rounded-3xl shadow p-6">${progressHtml()}</div></div>`;
+  }
+
+  return { start };
+})();
+Host.start();
+</script>
+</body>
+</html>

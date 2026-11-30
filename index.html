@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8" />
+  <title>他己分析ワーク｜AOI</title>
+  <?!= include_('Styles') ?>
+  <?!= include_('Logo') ?>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+    @keyframes pop { 0% { transform: scale(0.86); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    @keyframes fadeIn { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: translateY(0); } }
+    .animate-pop { animation: pop 0.32s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+    .animate-fade-in { animation: fadeIn 0.28s ease-out forwards; }
+    @page { size: A4 portrait; margin: 10mm; }
+    @media print {
+      body { background: #fff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      .no-print { display: none !important; }
+      main { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+      #print-sheet-area { box-shadow: none !important; border: 1.5px solid #cbd5e1 !important; margin: 0 !important; width: 100% !important; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-800">
+
+  <header class="no-print sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <img id="logo" alt="AOI" class="h-7 w-auto shrink-0" />
+          <div class="min-w-0">
+            <h1 class="text-sm sm:text-base font-extrabold text-slate-900 truncate leading-tight">他己分析ワーク</h1>
+            <p id="session-name" class="text-[11px] text-slate-500 truncate">30分・みんなで同時に遊ぶワーク</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="save-status" class="text-[11px] font-bold text-slate-400"></span>
+          <div id="timer-box" class="hidden items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-1.5">
+            <span class="text-[11px] text-slate-500 hidden md:inline">残り目安</span>
+            <span id="timer-display" class="font-mono font-bold text-sm text-indigo-700">--:--</span>
+          </div>
+        </div>
+      </div>
+      <div class="mt-2.5 overflow-x-auto pb-1">
+        <div id="step-bar" class="flex items-center justify-between gap-1 min-w-[680px]"></div>
+      </div>
+    </div>
+  </header>
+
+  <div id="toast-container" class="no-print fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col gap-2 items-center w-full max-w-md px-4"></div>
+
+  <div id="countdown-overlay" class="no-print hidden fixed inset-0 z-50 bg-slate-900/95 flex flex-col items-center justify-center text-white p-6">
+    <p class="text-amber-300 font-extrabold tracking-widest text-xs sm:text-base mb-4 text-center">進行役が一斉開示しました！</p>
+    <div id="countdown-number" class="text-8xl sm:text-9xl font-extrabold text-white animate-pop">3</div>
+    <p class="mt-6 text-slate-300 text-sm text-center">みんなの目に映る「あなたの強み」は…</p>
+  </div>
+
+  <main id="app-main" class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-7">
+    <div class="py-20 text-center text-slate-500 text-sm">読み込んでいます…</div>
+  </main>
+
+  <footer class="no-print py-4 text-center text-xs text-slate-400 border-t border-slate-200 bg-white mt-auto">
+    AOI 他己分析ワーク（社内用）｜人事評価には使いません
+  </footer>
+
+<script>
+/* 画面側。サーバーの関数・定数と名前がぶつからないよう、すべて App の中に置く */
+const App = (() => {
+  const STEPS = [
+    { num: 1, title: 'ルール確認', timeRange: '0〜2分', sec: 120 },
+    { num: 2, title: '自分の強み', timeRange: '2〜5分', sec: 180 },
+    { num: 3, title: '他者の強み', timeRange: '5〜11分', sec: 360 },
+    { num: 4, title: '予想タイム', timeRange: '11〜14分', sec: 180 },
+    { num: 5, title: '一斉開示マップ', timeRange: '14〜17分', sec: 180 },
+    { num: 6, title: 'コピー＆却下', timeRange: '17〜23分', sec: 360 },
+    { num: 7, title: 'クイズ＆決定', timeRange: '23〜28分', sec: 300 },
+    { num: 8, title: '1on1シート', timeRange: '28〜30分', sec: 120 }
+  ];
+  const CAT = {
+    '生徒・指導': { icon: '🎓', badge: 'bg-rose-100 text-rose-700 border-rose-200', activeTab: 'bg-rose-600 text-white border-rose-600', selectedCard: 'ring-2 ring-rose-500 bg-rose-50 border-rose-400 shadow-md', dot: 'bg-rose-500', chip: 'bg-rose-50 text-rose-800 border-rose-200' },
+    'チーム・場づくり': { icon: '🤝', badge: 'bg-amber-100 text-amber-800 border-amber-200', activeTab: 'bg-amber-500 text-white border-amber-500', selectedCard: 'ring-2 ring-amber-500 bg-amber-50 border-amber-400 shadow-md', dot: 'bg-amber-500', chip: 'bg-amber-50 text-amber-900 border-amber-200' },
+    '思考・企画': { icon: '🧠', badge: 'bg-indigo-100 text-indigo-700 border-indigo-200', activeTab: 'bg-indigo-600 text-white border-indigo-600', selectedCard: 'ring-2 ring-indigo-500 bg-indigo-50 border-indigo-400 shadow-md', dot: 'bg-indigo-500', chip: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+    '実行・推進': { icon: '🚀', badge: 'bg-emerald-100 text-emerald-700 border-emerald-200', activeTab: 'bg-emerald-600 text-white border-emerald-600', selectedCard: 'ring-2 ring-emerald-500 bg-emerald-50 border-emerald-400 shadow-md', dot: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+  };
+  const CAT_DEFAULT = { icon: '🃏', badge: 'bg-slate-100 text-slate-700 border-slate-200', activeTab: 'bg-slate-700 text-white border-slate-700', selectedCard: 'ring-2 ring-slate-500 bg-slate-50 border-slate-400 shadow-md', dot: 'bg-slate-500', chip: 'bg-slate-50 text-slate-800 border-slate-200' };
+  const TYPES = [
+    { id: '役割型', badge: 'bg-indigo-100 text-indigo-700 border-indigo-200', desc: '今の貢献やチームでの立ち位置を言い当てる' },
+    { id: 'ギャップ型', badge: 'bg-amber-100 text-amber-800 border-amber-200', desc: '普段の印象と違う一面・隠れた魅力を拾う' },
+    { id: '未来型', badge: 'bg-emerald-100 text-emerald-700 border-emerald-200', desc: '「こうなってほしい」という期待を込める' }
+  ];
+  const ERR = {
+    UNAUTHORIZED: '社用アカウント（@aoaoi.jp・@aoaoi.work）で開いてください。',
+    SESSION_CLOSED: 'このワークは終わっています。',
+    STEP_CLOSED: 'このステップは締め切られました。進行役の画面に合わせましょう。',
+    NOT_JOINED: '参加の登録が見つかりません。ページを読み込み直してください。',
+    NOT_REVEALED: 'まだ一斉開示の前です。',
+    FULL: '参加できる人数の上限です。進行役に声をかけてください。',
+    NAME_REQUIRED: '表示名を入れてください。',
+    BUSY: '混み合っています。少し待ってからもう一度押してください。',
+    NOT_CONFIGURED: 'アプリの準備ができていません（進行役に連絡してください）。'
+  };
+  const POLL_MS = 4000;
+  const LIMIT_COPY = 40, LIMIT_MEMO = 300;
+
+  const S = {
+    boot: null, cards: [], byId: {}, sid: '', view: null, mine: null,
+    map: null, received: null, sheet: null, history: null, historyIdx: 0,
+    screen: 'loading', // loading | lobby | work | history | error
+    errorMsg: '', joining: false, nameInput: '', agreed: false, chosenSid: '',
+    filter: 'すべて', query: '', activePeer: '', copyTab: 1, copyPeer: '',
+    offset: 0, lastStep: 0, lastRevealed: false, countdownShown: false, pollFails: 0, pollTick: 0
+  };
+
+  /* ---------- 道具 ---------- */
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+  const cat = name => CAT[name] || CAT_DEFAULT;
+  const card = id => S.byId[id];
+  const cardByTitle = t => S.cards.filter(c => c.title === t)[0];
+  const call = (name, ...args) => new Promise((resolve, reject) => {
+    google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args);
+  });
+  const errCode = e => { const m = String((e && e.message) || e).match(/([A-Z_]{4,})/); return m ? m[1] : ''; };
+  const errMsg = e => ERR[errCode(e)] || '通信できませんでした。電波を確かめて、もう一度押してください。';
+  function toast(msg, type) {
+    const el = document.createElement('div');
+    const color = type === 'warning' ? 'bg-amber-500' : type === 'danger' ? 'bg-rose-600' : type === 'success' ? 'bg-emerald-600' : 'bg-slate-800';
+    el.className = 'pointer-events-auto px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-bold shadow-lg animate-fade-in ' + color;
+    el.textContent = msg;
+    document.getElementById('toast-container').appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+  const step = () => (S.view ? S.view.step : 0);
+
+  /* ---------- 保存（同じ人の保存は1つずつ送る。同じ項目は最後のものだけ） ---------- */
+  const pending = {}; const timers = {}; let sending = false; let failedOnce = false;
+  function queueSave(key, patch, wait) {
+    pending[key] = patch;
+    clearTimeout(timers[key]);
+    setSaveStatus('saving');
+    timers[key] = setTimeout(flush, wait == null ? 500 : wait);
+  }
+  async function flush() {
+    if (sending) return;
+    const keys = Object.keys(pending);
+    if (!keys.length) { setSaveStatus(failedOnce ? 'error' : 'saved'); return; }
+    sending = true;
+    const key = keys[0]; const patch = pending[key]; delete pending[key];
+    try {
+      await call('saveMine', S.sid, patch);
+      failedOnce = false;
+    } catch (e) {
+      const code = errCode(e);
+      if (code === 'STEP_CLOSED' || code === 'BAD_REQUEST' || code === 'SESSION_CLOSED') {
+        toast(errMsg(e), 'warning');
+        reloadMine();
+      } else {
+        // 通信の失敗：まだ新しい保存が入っていなければ、もう一度送る
+        failedOnce = true;
+        if (!(key in pending)) pending[key] = patch;
+        sending = false;
+        setSaveStatus('error');
+        setTimeout(flush, 4000);
+        return;
+      }
+    }
+    sending = false;
+    flush();
+  }
+  function setSaveStatus(st) {
+    const el = document.getElementById('save-status');
+    el.textContent = st === 'saving' ? '保存中…' : st === 'saved' ? '保存済み ✓' : st === 'error' ? '保存できていません（再送中）' : '';
+    el.className = 'text-[11px] font-bold ' + (st === 'error' ? 'text-rose-600' : 'text-slate-400');
+  }
+  async function reloadMine() {
+    try { S.mine = await call('getMine', S.sid); render(); } catch (e) {}
+  }
+
+  /* ---------- 起動・参加・ポーリング ---------- */
+  async function start() {
+    const logo = document.getElementById('logo');
+    if (typeof AOI_LOGO_DATA_URI !== 'undefined') logo.src = AOI_LOGO_DATA_URI; else logo.remove();
+    try {
+      S.boot = await call('getBoot');
+    } catch (e) { return fatal(errMsg(e)); }
+    S.cards = S.boot.cards || [];
+    S.byId = {}; S.cards.forEach(c => { S.byId[c.id] = c; });
+    if (S.cards.length < 3) return fatal('カードを準備できませんでした。進行役に連絡してください。');
+    if (S.boot.joined) {
+      S.sid = S.boot.joined.sessionId;
+      await enterWork();
+    } else {
+      S.screen = 'lobby';
+      render();
+      lobbyRefresh();
+    }
+  }
+  function fatal(msg) { S.screen = 'error'; S.errorMsg = msg; render(); }
+
+  // 受付中の回がまだないとき、5秒おきに見直す
+  let lobbyTimer = null;
+  function lobbyRefresh() {
+    clearTimeout(lobbyTimer);
+    if (S.screen !== 'lobby') return;
+    lobbyTimer = setTimeout(async () => {
+      if (S.screen !== 'lobby' || S.joining) return lobbyRefresh();
+      try {
+        const b = await call('getBoot');
+        const before = JSON.stringify(S.boot.sessions);
+        S.boot = b;
+        if (b.joined) { S.sid = b.joined.sessionId; return enterWork(); }
+        if (before !== JSON.stringify(b.sessions)) render();
+      } catch (e) {}
+      lobbyRefresh();
+    }, 5000);
+  }
+
+  async function join() {
+    const name = S.nameInput.trim();
+    if (!S.agreed) return toast('3つの約束を確認して、チェックを入れてください', 'warning');
+    if (!name) return toast('表示名を入れてください', 'warning');
+    const sessions = S.boot.sessions;
+    const sid = sessions.length === 1 ? sessions[0].id : S.chosenSid;
+    if (!sid) return toast('参加する回を選んでください', 'warning');
+    if (S.joining) return;
+    S.joining = true; render();
+    try {
+      S.view = await call('joinSession', sid, name);
+      S.sid = sid;
+      S.joining = false;
+      await enterWork();
+    } catch (e) {
+      S.joining = false; render();
+      toast(errMsg(e), 'danger');
+    }
+  }
+
+  async function enterWork() {
+    try {
+      const [v, mine] = await Promise.all([call('poll', S.sid), call('getMine', S.sid)]);
+      S.view = v; S.mine = mine;
+    } catch (e) {
+      if (errCode(e) === 'SESSION_CLOSED' || errCode(e) === 'NOT_JOINED') { S.screen = 'lobby'; render(); return lobbyRefresh(); }
+      return fatal(errMsg(e));
+    }
+    S.screen = 'work';
+    S.offset = S.view.now - Date.now();
+    S.lastStep = S.view.step;
+    S.lastRevealed = S.view.revealed;
+    S.countdownShown = S.view.revealed; // 開き直したときはカウントダウンを出さない
+    if (S.view.closed) return toHistory(S.sid);
+    await loadForStep();
+    render();
+    setInterval(tickTimer, 1000);
+    schedulePoll();
+  }
+
+  function schedulePoll() { setTimeout(doPoll, POLL_MS); }
+  async function doPoll() {
+    if (S.screen !== 'work') return;
+    try {
+      const v = await call('poll', S.sid);
+      S.pollFails = 0;
+      S.offset = v.now - Date.now();
+      const stepChanged = v.step !== S.lastStep;
+      const sig = x => JSON.stringify(x && x.me ? [x.me.targets, x.me.copyTargets] : null);
+      const assignChanged = sig(v) !== sig(S.view);
+      const revealedNow = v.revealed && !S.lastRevealed;
+      S.view = v;
+      if (v.closed) return toHistory(S.sid);
+      if (revealedNow && v.step === 5 && !S.countdownShown) { S.lastRevealed = true; S.countdownShown = true; await loadForStep(); countdown(); }
+      else if (assignChanged && !stepChanged) {
+        // 割り当てのやり直し：他の人へのカード選びは消えているので、自分の入力を読み直す
+        S.mine = await call('getMine', S.sid);
+        toast('担当の割り当てが変わりました', 'info');
+        render();
+      } else if (stepChanged || revealedNow) {
+        S.lastStep = v.step; S.lastRevealed = v.revealed;
+        if (stepChanged) { S.filter = 'すべて'; S.query = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); toast('ステップ' + v.step + '「' + STEPS[v.step - 1].title + '」に進みました', 'info'); }
+        await loadForStep();
+        render();
+      } else {
+        // 届いたコピーは、見ているあいだだけ8秒おきに取り直す
+        S.pollTick++;
+        if ((v.step === 6 && S.copyTab === 3) || v.step === 7) {
+          if (S.pollTick % 2 === 0) { await loadReceived(); render(); }
+        } else renderHeader();
+      }
+    } catch (e) {
+      S.pollFails++;
+      if (S.pollFails >= 3) setSaveStatus('error');
+    }
+    S.lastStep = S.view.step;
+    schedulePoll();
+  }
+
+  async function loadForStep() {
+    const st = step();
+    try {
+      if (S.view.revealed && st >= 5 && !S.map) S.map = await call('getMyMap', S.sid);
+      if (st >= 6 && st <= 7) await loadReceived();
+      if (st === 8) S.sheet = await call('getMySheet', S.sid);
+      if (st >= 6 && st <= 8) S.mine = await call('getMine', S.sid);
+    } catch (e) { toast(errMsg(e), 'warning'); }
+  }
+  async function loadReceived() {
+    try {
+      const list = await call('getReceived', S.sid);
+      // まだ送っていない承認・却下は、画面の状態を優先する
+      list.forEach(c => { const p = pending['status_' + c.id]; if (p) c.status = p.status.value; });
+      S.received = list;
+    } catch (e) {}
+  }
+
+  function countdown() {
+    const overlay = document.getElementById('countdown-overlay');
+    const num = document.getElementById('countdown-number');
+    overlay.classList.remove('hidden');
+    let n = 3; num.textContent = n;
+    const iv = setInterval(() => {
+      n--;
+      num.classList.remove('animate-pop'); void num.offsetWidth; num.classList.add('animate-pop');
+      if (n > 0) { num.textContent = n; return; }
+      clearInterval(iv);
+      num.textContent = 'OPEN!';
+      setTimeout(() => { overlay.classList.add('hidden'); render(); }, 520);
+    }, 650);
+  }
+
+  async function toHistory(sessionId) {
+    S.screen = 'history';
+    try {
+      S.history = await call('getMyHistory');
+    } catch (e) { return fatal(errMsg(e)); }
+    S.historyIdx = Math.max(0, S.history.findIndex(h => h.sessionId === sessionId));
+    render();
+  }
+
+  function tickTimer() {
+    const box = document.getElementById('timer-box');
+    if (S.screen !== 'work' || !S.view || S.view.closed) { box.classList.add('hidden'); box.classList.remove('flex'); return; }
+    box.classList.remove('hidden'); box.classList.add('flex');
+    const st = STEPS[S.view.step - 1];
+    const left = Math.round(st.sec - ((Date.now() + S.offset) - S.view.stepAt) / 1000);
+    const el = document.getElementById('timer-display');
+    const a = Math.max(0, left);
+    el.textContent = String(Math.floor(a / 60)).padStart(2, '0') + ':' + String(a % 60).padStart(2, '0');
+    el.className = 'font-mono font-bold text-sm ' + (left <= 0 ? 'text-rose-600' : 'text-indigo-700');
+  }
+
+  /* ---------- 操作 ---------- */
+  function pickList() {
+    const st = step();
+    if (st === 2) return S.mine.self;
+    if (st === 3 && selfOnStep3()) return S.mine.self;
+    if (st === 3) return (S.mine.peer[S.activePeer] = S.mine.peer[S.activePeer] || []);
+    if (st === 4) return S.mine.guess;
+    return null;
+  }
+  function toggleCard(id) {
+    const list = pickList();
+    if (!list) return;
+    const st = step();
+    if (S.view.revealed) return toast('開示のあとは選び直せません', 'warning');
+    const i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1);
+    else {
+      if (list.length >= 3) return toast('選べるのは3枚までです。下のトレイから外して選び直せます', 'warning');
+      list.push(id);
+    }
+    if (list === S.mine.self) queueSave('self', { self: list.slice() }, 300);
+    else if (st === 3) queueSave('peer_' + S.activePeer, { peer: { target: S.activePeer, ids: list.slice() } }, 300);
+    if (st === 4) queueSave('guess', { guess: list.slice() }, 300);
+    render();
+  }
+
+  const handlers = {
+    join: () => join(),
+    agree: el => { S.agreed = el.checked; render(); },
+    chooseSession: el => { S.chosenSid = el.dataset.id; render(); },
+    filter: el => { S.filter = el.dataset.cat; renderCardsOnly(); },
+    clearSearch: () => { S.query = ''; const i = document.getElementById('card-search-input'); if (i) { i.value = ''; i.focus(); } renderCardsOnly(); },
+    resetFilter: () => { S.query = ''; S.filter = 'すべて'; render(); },
+    card: el => toggleCard(Number(el.dataset.id)),
+    peerTab: el => { S.activePeer = el.dataset.pid; render(); },
+    copyTab: el => { S.copyTab = Number(el.dataset.tab); if (S.copyTab === 3) loadReceived().then(render); render(); },
+    copyPeer: el => { S.copyPeer = el.dataset.pid; render(); },
+    selfType: el => { S.mine.selfCopy.type = el.dataset.type; queueSave('selfCopy', { selfCopy: Object.assign({}, S.mine.selfCopy) }, 200); render(); },
+    peerType: el => { const c = peerCopy(el.dataset.pid); c.type = el.dataset.type; saveCopy(el.dataset.pid, 200); render(); },
+    suggestSelf: el => { S.mine.selfCopy = { type: el.dataset.type, text: suggestions(selfTitles())[el.dataset.type] }; queueSave('selfCopy', { selfCopy: Object.assign({}, S.mine.selfCopy) }, 200); toast('候補を入れました。自分の言葉に磨いてください', 'success'); render(); },
+    suggestPeer: el => { const pid = el.dataset.pid; const c = peerCopy(pid); c.type = el.dataset.type; c.text = suggestions(peerTitles(pid))[el.dataset.type]; saveCopy(pid, 200); toast('候補を入れました。自分の言葉に磨いてください', 'success'); render(); },
+    status: el => setStatus(el.dataset.id, el.dataset.value),
+    final: el => { const id = el.dataset.id; S.mine.final = S.mine.final === id ? '' : id; queueSave('final', { final: S.mine.final }, 200); render(); },
+    print: () => window.print(),
+    history: () => toHistory(''),
+    historyPick: el => { S.historyIdx = Number(el.dataset.idx); render(); },
+    backToWork: () => { location.reload(); }
+  };
+  const inputs = {
+    name: el => { S.nameInput = el.value; },
+    search: el => { S.query = el.value; renderCardsOnly(); },
+    selfCopy: el => { S.mine.selfCopy.text = el.value; if (!S.mine.selfCopy.type) S.mine.selfCopy.type = '役割型'; queueSave('selfCopy', { selfCopy: Object.assign({}, S.mine.selfCopy) }, 800); },
+    peerCopy: el => { peerCopy(el.dataset.pid).text = el.value; saveCopy(el.dataset.pid, 800); },
+    memo: el => {
+      if (S.screen === 'history') { const h = S.history[S.historyIdx]; h.memo = el.value; S.sid = h.sessionId; }
+      else if (S.sheet) S.sheet.memo = el.value;
+      queueSave('memo', { memo: el.value }, 1000);
+    }
+  };
+  function peerCopy(pid) { return (S.mine.copies[pid] = S.mine.copies[pid] || { type: '役割型', text: '' }); }
+  function saveCopy(pid, wait) { const c = peerCopy(pid); queueSave('copy_' + pid, { copy: { target: pid, type: c.type, text: c.text } }, wait); }
+  function setStatus(id, value) {
+    const cur = (S.received || []).filter(c => c.id === id)[0];
+    if (!cur) return;
+    cur.status = cur.status === value ? '' : value;
+    S.mine.status[id] = cur.status;
+    if (cur.status !== 'approved' && S.mine.final === id) S.mine.final = '';
+    queueSave('status_' + id, { status: { copyId: id, value: cur.status } }, 100);
+    if (cur.status === 'rejected') toast('却下しました。このコピーはクイズにもシートにも出ません', 'danger');
+    if (cur.status === 'approved') toast('承認しました。クイズと最終コピーの候補になります', 'success');
+    render();
+  }
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    const fn = handlers[el.dataset.act];
+    if (fn && el.type !== 'checkbox') { e.preventDefault(); fn(el); }
+  });
+  document.addEventListener('change', e => {
+    const el = e.target.closest('[data-act]');
+    if (el && el.type === 'checkbox' && handlers[el.dataset.act]) handlers[el.dataset.act](el);
+  });
+  document.addEventListener('input', e => {
+    const el = e.target.closest('[data-input]');
+    if (el && inputs[el.dataset.input]) inputs[el.dataset.input](el);
+  });
+
+  /* ---------- コピーの候補（カードの言葉から作る。AIは使わない） ---------- */
+  const selfTitles = () => (S.mine.self || []).map(id => card(id)).filter(Boolean).map(c => c.title);
+  const peerTitles = pid => ((S.mine.peer || {})[pid] || []).map(id => card(id)).filter(Boolean).map(c => c.title);
+  function suggestions(titles) {
+    const a = titles[0], b = titles[1] || titles[0];
+    if (!a) return null;
+    return {
+      '役割型': `「${a}」で、チームを支える人`,
+      'ギャップ型': `「${a}」の奥に、「${b}」がある人`,
+      '未来型': `「${a}」で、AOIの次をつくる人`
+    };
+  }
+
+  /* ---------- 描画 ---------- */
+  function render() {
+    renderHeader();
+    const main = document.getElementById('app-main');
+    let html = '';
+    if (S.screen === 'error') html = errorView();
+    else if (S.screen === 'lobby') html = lobbyView();
+    else if (S.screen === 'history') html = historyView();
+    else if (S.screen === 'work') html = workView();
+    main.innerHTML = html;
+  }
+
+  function renderHeader() {
+    const bar = document.getElementById('step-bar');
+    const cur = S.screen === 'work' && S.view ? S.view.step : 0;
+    bar.parentElement.classList.toggle('hidden', !cur);
+    document.getElementById('session-name').textContent = S.view && S.screen === 'work' ? S.view.name + '｜参加 ' + S.view.count + '名' : '30分・みんなで同時に遊ぶワーク';
+    if (!cur) return;
+    bar.innerHTML = STEPS.map(s => {
+      const isCur = s.num === cur, done = s.num < cur;
+      return `<div class="flex items-center flex-1 last:flex-none">
+        <div class="flex items-center gap-1.5 px-2 py-1 rounded-lg ${isCur ? 'bg-indigo-50 border border-indigo-200' : ''}">
+          <div class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0 ${isCur ? 'bg-indigo-600 text-white' : done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'}">${done ? '✓' : s.num}</div>
+          <div class="leading-tight"><div class="text-[11px] font-bold whitespace-nowrap ${isCur ? 'text-indigo-700' : done ? 'text-slate-700' : 'text-slate-400'}">${s.title}</div><div class="text-[9px] text-slate-400 whitespace-nowrap">${s.timeRange}</div></div>
+        </div>
+        ${s.num < STEPS.length ? `<div class="h-0.5 flex-1 mx-1 rounded ${done ? 'bg-emerald-400' : 'bg-slate-200'}"></div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  function errorView() {
+    return `<div class="max-w-md mx-auto py-16 text-center"><div class="text-4xl mb-3">⚠️</div><p class="text-sm font-bold text-slate-700">${esc(S.errorMsg)}</p>
+      <button onclick="location.reload()" class="mt-5 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold">読み込み直す</button></div>`;
+  }
+
+  function rulesHtml() {
+    return `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4"><div class="w-8 h-8 rounded-xl bg-emerald-500 text-white font-extrabold flex items-center justify-center text-sm mb-2.5">①</div>
+        <h4 class="font-extrabold text-sm text-emerald-950 mb-1">人事評価には使いません</h4><p class="text-xs text-emerald-800 leading-relaxed">測定の精密さより、会話と気づきが目的です。</p></div>
+      <div class="bg-indigo-50 border border-indigo-200 rounded-2xl p-4"><div class="w-8 h-8 rounded-xl bg-indigo-500 text-white font-extrabold flex items-center justify-center text-sm mb-2.5">②</div>
+        <h4 class="font-extrabold text-sm text-indigo-950 mb-1">結果は本人の持ち物です</h4><p class="text-xs text-indigo-800 leading-relaxed">選んでいる間は誰にも見えません。誰がどのカードを選んだかは、本人にも伏せたまま集計します。見せるかどうかは本人が決めます。</p></div>
+      <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4"><div class="w-8 h-8 rounded-xl bg-rose-500 text-white font-extrabold flex items-center justify-center text-sm mb-2.5">③</div>
+        <h4 class="font-extrabold text-sm text-rose-950 mb-1">嫌なコピーはすぐ却下OK</h4><p class="text-xs text-rose-800 leading-relaxed">届いたキャッチコピーがピンと来なければ、理由なく却下できます。却下したものはクイズにも出ません。</p></div>
+    </div>`;
+  }
+
+  function lobbyView() {
+    const ss = S.boot.sessions;
+    const histBtn = S.boot.historyCount ? `<button data-act="history" class="mt-4 w-full py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-sm font-bold">これまでの結果を見る（${S.boot.historyCount}回）</button>` : '';
+    if (!ss.length) {
+      return `<div class="max-w-md mx-auto py-12 text-center animate-fade-in"><div class="text-4xl mb-3">⏳</div>
+        <h2 class="text-lg font-extrabold text-slate-900">進行役がワークを開くのを待っています</h2>
+        <p class="mt-2 text-sm text-slate-500">開いたら、この画面が自動で切り替わります。</p>${histBtn}</div>`;
+    }
+    const choose = ss.length > 1 ? `<div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm mb-5">
+        <p class="text-xs font-bold text-slate-500 mb-2">参加する回を選んでください</p>
+        <div class="grid gap-2">${ss.map(s => `<button data-act="chooseSession" data-id="${esc(s.id)}" class="text-left px-4 py-3 rounded-xl border-2 text-sm font-bold ${S.chosenSid === s.id ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-slate-200 text-slate-700'}">${esc(s.name)}</button>`).join('')}</div></div>` : '';
+    const ready = S.agreed && !S.joining;
+    return `<div class="max-w-2xl mx-auto animate-fade-in">
+      <div class="text-center mb-6">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold mb-3">✨ STEP 1 / 0〜2分</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">自分と「人から見た自分」の<br class="sm:hidden" />ギャップを楽しもう！</h2>
+        <p class="mt-2.5 text-sm text-slate-600 leading-relaxed">AOIの現場の言葉でつくった<strong>${S.cards.length}枚の強みカード</strong>を使う30分のワークです。<br />最後に「自分だけのキャッチコピー」と1on1に持っていくシートができます。</p>
+      </div>
+      ${ss.length === 1 ? `<p class="text-center text-xs font-bold text-slate-500 mb-3">参加する回：${esc(ss[0].name)}</p>` : ''}
+      ${choose}
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm mb-5">
+        <label class="block text-xs font-bold text-slate-500 mb-2">あなたの表示名（みんなの画面に出ます。ニックネーム可）</label>
+        <input type="text" maxlength="20" value="${esc(S.nameInput)}" data-input="name" placeholder="例：やまちゃん"
+          class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-base font-bold text-slate-900" />
+      </div>
+      <h3 class="text-sm font-extrabold text-slate-800 mb-3">🛡️ はじめる前の3つの約束</h3>
+      <div class="mb-6">${rulesHtml()}</div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+          <input type="checkbox" data-act="agree" ${S.agreed ? 'checked' : ''} class="mt-0.5 w-5 h-5 rounded border-slate-300" />
+          <span class="text-sm font-bold text-slate-700 leading-snug">3つの約束を確認しました。ワークに参加します</span>
+        </label>
+        <button data-act="join" ${S.joining ? 'disabled' : ''} class="mt-4 w-full py-3.5 px-6 rounded-xl font-extrabold text-base shadow-md ${ready ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white' : 'bg-slate-200 text-slate-400'}">${S.joining ? '参加しています…' : '参加する →'}</button>
+      </div>
+      ${histBtn}
+    </div>`;
+  }
+
+  function header(badge, title, sub, extra) {
+    return `<div class="mb-4"><div class="flex flex-wrap items-center gap-2 mb-1"><span class="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold">${badge}</span>${extra || ''}</div>
+      <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">${title}</h2>${sub ? `<p class="text-xs sm:text-sm text-slate-500 mt-0.5">${sub}</p>` : ''}</div>`;
+  }
+  const waitNote = msg => `<div class="mb-4 px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-sm font-bold text-emerald-800">✓ ${msg}</div>`;
+
+  function workView() {
+    const st = step();
+    if (st === 1) {
+      return `<div class="max-w-md mx-auto py-12 text-center animate-fade-in"><div class="text-4xl mb-3">🙌</div>
+        <h2 class="text-xl font-extrabold text-slate-900">${esc(S.view.me ? S.view.me.name : '')}さん、参加しました</h2>
+        <p class="mt-2 text-sm text-slate-500">いま ${S.view.count}名が参加しています。進行役の合図で始まります。</p>
+        <div class="mt-6 text-left">${rulesHtml()}</div></div>`;
+    }
+    if (st === 2) {
+      const done = S.mine.self.length === 3;
+      return `<div class="animate-fade-in">${header('STEP 2 / 2〜5分', '自分の強みカードを3枚選んでください', 'カテゴリや検索を使って、直感で3枚。ほかの人には見えません。', '<span class="px-2.5 py-0.5 rounded-full bg-slate-800 text-white text-xs font-bold">🔒 非公開</span>')}
+        ${done ? waitNote('3枚選べました。進行役の合図まで、選び直せます。') : ''}
+        ${cardBrowser(S.mine.self)}${tray(S.mine.self, '自分の強み', done ? '3枚そろいました ✓' : 'あと' + (3 - S.mine.self.length) + '枚')}</div>`;
+    }
+    if (st === 3) return step3View();
+    if (st === 4) {
+      const done = S.mine.guess.length === 3;
+      return `<div class="animate-fade-in">${header('STEP 4 / 11〜14分', 'みんなは、あなたのどの強みを選んだと思う？', '「周りからはこう見られているはず」と思うカードを3枚。当たると開示で <strong class="text-amber-600">🎯 予想的中</strong> が付きます。', '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-bold">🎯 予想</span>')}
+        ${done ? waitNote('予想できました。一斉開示まで、選び直せます。') : ''}
+        ${cardBrowser(S.mine.guess, S.mine.self)}${tray(S.mine.guess, '🎯 予想', done ? '予想OK ✓' : 'あと' + (3 - S.mine.guess.length) + '枚')}</div>`;
+    }
+    if (st === 5) return S.view.revealed && S.map ? mapView() : waitRevealView();
+    if (st === 6) return step6View();
+    if (st === 7) return step7View();
+    if (st === 8) return S.sheet ? sheetView(S.sheet, true) : '<div class="py-20 text-center text-slate-500 text-sm">シートを作っています…</div>';
+    return '';
+  }
+
+  // 割り当てのあとに参加した人は、ステップ3のあいだ自分のカードを選ぶ
+  const selfOnStep3 = () => !((S.view.me || {}).targets || []).length;
+  function step3View() {
+    const me = S.view.me || {};
+    const targets = me.targets || [];
+    if (!targets.length) {
+      return `<div class="max-w-md mx-auto py-12 text-center animate-fade-in"><div class="text-4xl mb-3">🙏</div>
+        <h2 class="text-lg font-extrabold text-slate-900">${me.late ? '割り当てのあとに参加したので、このステップはお休みです' : '担当の割り当てを待っています'}</h2>
+        <p class="mt-2 text-sm text-slate-500">${me.late ? 'そのあいだに、自分の強みカードを3枚選んでおきましょう。予想とコピーには参加できます。' : '進行役が割り当てると、ここに担当の人が出ます。'}</p></div>
+        ${me.late ? cardBrowser(S.mine.self) + tray(S.mine.self, '自分の強み', S.mine.self.length === 3 ? '3枚そろいました ✓' : 'あと' + (3 - S.mine.self.length) + '枚') : ''}`;
+    }
+    if (!targets.some(t => t.pid === S.activePeer)) S.activePeer = targets[0].pid;
+    const list = (S.mine.peer[S.activePeer] = S.mine.peer[S.activePeer] || []);
+    const doneN = targets.filter(t => (S.mine.peer[t.pid] || []).length === 3).length;
+    const cur = targets.filter(t => t.pid === S.activePeer)[0];
+    return `<div class="animate-fade-in">${header('STEP 3 / 5〜11分', `担当の${targets.length}人に、強みカードを3枚ずつ`, 'タブで人を切り替えます。誰が選んだかは伏せて集計します。', `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">担当 ${targets.length}名</span>`)}
+      ${doneN === targets.length ? waitNote('全員分そろいました。一斉開示まで、選び直せます。') : ''}
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">${targets.map(t => {
+        const n = (S.mine.peer[t.pid] || []).length, active = t.pid === S.activePeer;
+        return `<button data-act="peerTab" data-pid="${esc(t.pid)}" class="p-2.5 rounded-2xl border-2 text-left flex items-center gap-2.5 ${active ? 'bg-white border-indigo-600 ring-2 ring-indigo-100' : 'bg-white/70 border-slate-200'}">
+          <div class="w-9 h-9 rounded-full bg-indigo-600 text-white font-extrabold flex items-center justify-center text-sm shrink-0">${esc(t.name.slice(0, 1))}</div>
+          <div class="min-w-0 flex-1 flex items-center justify-between gap-1"><span class="font-extrabold text-sm text-slate-900 truncate">${esc(t.name)}</span>${n === 3 ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold text-[10px]">✓</span>' : `<span class="text-[11px] font-bold text-slate-400">${n}/3</span>`}</div></button>`;
+      }).join('')}</div>
+      <div class="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-2.5 mb-3 flex items-center justify-between">
+        <span class="text-sm font-extrabold text-slate-900">${esc(cur.name)}さん<span class="text-xs text-slate-500 font-bold">の強みを選択中</span></span>
+        <span class="text-xs font-extrabold text-slate-600">${doneN}/${targets.length}名</span></div>
+      ${cardBrowser(list)}${tray(list, esc(cur.name) + 'さん', list.length === 3 ? '3枚 ✓' : 'あと' + (3 - list.length) + '枚')}</div>`;
+  }
+
+  function filteredCards() {
+    const q = S.query.trim().toLowerCase();
+    return S.cards.filter(c => (S.filter === 'すべて' || c.category === S.filter) &&
+      (!q || c.title.toLowerCase().includes(q) || c.description.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)));
+  }
+  function catTabs() {
+    const cats = ['すべて'].concat(S.cards.map(c => c.category).filter((v, i, a) => v && a.indexOf(v) === i));
+    return cats.map(c => {
+      const n = c === 'すべて' ? S.cards.length : S.cards.filter(x => x.category === c).length;
+      const active = S.filter === c;
+      const style = c === 'すべて' ? (active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200') : (active ? cat(c).activeTab : 'bg-white text-slate-700 border-slate-200');
+      return `<button data-act="filter" data-cat="${esc(c)}" class="px-3 py-1.5 rounded-full text-xs font-extrabold border flex items-center gap-1 whitespace-nowrap ${style}"><span>${c === 'すべて' ? '🃏' : cat(c).icon}</span><span>${esc(c)}</span><span class="text-[10px] opacity-80">(${n})</span></button>`;
+    }).join('');
+  }
+  function cardGrid(selected, selfMarks) {
+    const list = filteredCards();
+    if (!list.length) return `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center"><p class="text-sm font-bold text-slate-600">「${esc(S.query)}」に合うカードがありません</p>
+      <button data-act="resetFilter" class="mt-3 px-4 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold">すべて表示する</button></div>`;
+    return `<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">${list.map(c => {
+      const on = selected.indexOf(c.id) !== -1, cs = cat(c.category);
+      return `<button data-act="card" data-id="${c.id}" class="relative text-left p-3 rounded-2xl border-2 flex flex-col justify-between min-h-[118px] active:scale-95 transition ${on ? cs.selectedCard : 'bg-white border-slate-200'}">
+        <div class="flex items-start justify-between gap-1 mb-1.5"><span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${cs.badge}"><span class="w-1.5 h-1.5 rounded-full ${cs.dot}"></span>${esc(c.category)}</span>
+          ${on ? '<span class="w-5 h-5 rounded-full bg-indigo-600 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">✓</span>' : '<span class="w-5 h-5 rounded-full border-2 border-slate-200 shrink-0"></span>'}</div>
+        <div><div class="flex items-center gap-1.5"><span class="text-base leading-none shrink-0">${esc(c.icon)}</span><span class="font-extrabold text-xs sm:text-[13px] text-slate-900 leading-snug">${esc(c.title)}</span></div>
+          <p class="text-[11px] text-slate-500 mt-1.5 leading-snug">${esc(c.description)}</p></div>
+        ${selfMarks && selfMarks.indexOf(c.id) !== -1 ? '<div class="mt-2 pt-1 border-t border-slate-100"><span class="text-[10px] font-extrabold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">自分で選んだ</span></div>' : ''}
+      </button>`;
+    }).join('')}</div>`;
+  }
+  function cardBrowser(selected, selfMarks) {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm mb-4"><div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div id="cat-tabs" class="flex flex-wrap items-center gap-1.5">${catTabs()}</div>
+        <div class="relative w-full md:w-64 shrink-0"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
+          <input id="card-search-input" type="text" value="${esc(S.query)}" data-input="search" placeholder="キーワードで絞り込む（例：添削、冷静）" class="w-full pl-8 pr-8 py-2 rounded-xl bg-slate-50 border border-slate-200 outline-none text-xs font-medium" />
+          <button id="search-clear" data-act="clearSearch" class="${S.query ? '' : 'hidden'} absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">✕</button></div></div></div>
+      <div id="card-grid" data-self="${esc(JSON.stringify(selfMarks || []))}" class="pb-28 sm:pb-24">${cardGrid(selected, selfMarks)}</div>`;
+  }
+  // 検索中は入力欄を作り直さない（日本語入力が切れないように）
+  function renderCardsOnly() {
+    const grid = document.getElementById('card-grid'), tabs = document.getElementById('cat-tabs');
+    if (!grid) return render();
+    const list = pickList() || [];
+    grid.innerHTML = cardGrid(list, JSON.parse(grid.dataset.self || '[]'));
+    if (tabs) tabs.innerHTML = catTabs();
+    const clr = document.getElementById('search-clear'); if (clr) clr.classList.toggle('hidden', !S.query);
+  }
+  function tray(selected, label, status) {
+    const slots = [0, 1, 2].map(i => {
+      const c = card(selected[i]);
+      if (!c) return `<div class="px-3 py-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-[11px] font-bold text-slate-400">${i + 1}枚目</div>`;
+      return `<button data-act="card" data-id="${c.id}" class="px-2.5 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 ${cat(c.category).chip}"><span>${esc(c.icon)}</span><span class="max-w-[110px] sm:max-w-none truncate">${esc(c.title)}</span><span class="text-[10px] opacity-60">✕</span></button>`;
+    }).join('');
+    return `<div class="no-print fixed bottom-0 left-0 right-0 z-30 bg-white/95 border-t border-slate-200 shadow-lg"><div class="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5"><span class="text-xs font-extrabold text-slate-500 mr-0.5">${label} (${selected.length}/3):</span>${slots}</div>
+      <span class="px-4 py-2 rounded-xl text-xs font-extrabold text-center ${selected.length === 3 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${status}</span></div></div>`;
+  }
+
+  function waitRevealView() {
+    return `<div class="max-w-xl mx-auto py-8 text-center animate-fade-in"><div class="bg-white rounded-3xl border border-slate-200 shadow-lg p-6 sm:p-10">
+      <div class="w-20 h-20 mx-auto rounded-3xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-4xl mb-5">⏳</div>
+      <span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold">STEP 5 / 14〜17分</span>
+      <h2 class="mt-3 text-2xl font-extrabold text-slate-900">進行役の一斉開示を<br />待っています…</h2>
+      <p class="mt-2 text-sm text-slate-500">合図とともに、全員の画面に自分のギャップマップが開きます。</p></div></div>`;
+  }
+
+  function resultCard(id, n, total, border, showVotes) {
+    const c = card(id); if (!c) return '';
+    const hit = S.map.guess.indexOf(id) !== -1 && n > 0;
+    return `<div class="p-3.5 rounded-2xl border-2 bg-white shadow-sm ${border}"><div class="flex items-center justify-between gap-1.5 mb-1.5 flex-wrap">
+      <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${cat(c.category).badge}">${esc(c.category)}</span>
+      <div class="flex items-center gap-1">${hit ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold">🎯 予想的中</span>' : ''}${showVotes ? `<span class="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold">${n}人/${total}人</span>` : ''}</div></div>
+      <div class="flex items-center gap-1.5"><span class="text-lg">${esc(c.icon)}</span><span class="font-extrabold text-sm sm:text-base text-slate-900">${esc(c.title)}</span></div>
+      <p class="text-[11px] text-slate-500 mt-1">${esc(c.description)}</p></div>`;
+  }
+  function mapView() {
+    const m = S.map, votes = m.votes;
+    const ids = Object.keys(votes).map(Number).sort((a, b) => votes[b] - votes[a]);
+    const unaware = ids.filter(id => m.self.indexOf(id) === -1);
+    const matched = ids.filter(id => m.self.indexOf(id) !== -1);
+    const unsent = m.self.filter(id => !votes[id]);
+    const total = m.voters;
+    const empty = t => `<p class="text-xs text-slate-500">${t}</p>`;
+    const hits = m.guess.filter(id => votes[id]).length;
+    return `<div class="animate-fade-in"><div class="mb-5"><span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-extrabold">STEP 5 / 一斉開示！</span>
+        <h2 class="mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900">${esc(S.view.me ? S.view.me.name : '')}さんのギャップマップ</h2>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">${total}人が選んでくれました${m.assigned > total ? `（担当${m.assigned}人のうち）` : ''}。予想は ${hits}/3 が的中。近くの人と「これが意外だった！」を一言ずつ。</p></div>
+      ${total === 0 ? '<div class="mb-5 px-4 py-3 rounded-2xl bg-slate-100 text-sm font-bold text-slate-600">今回は、あなたのカードを選んだ人がいませんでした。自分で選んだ3枚を見返してみましょう。</div>' : ''}
+      <div class="mb-5 bg-gradient-to-br from-amber-50 via-rose-50 to-white rounded-3xl border-2 border-amber-300 p-5 shadow-md">
+        <div class="flex items-center gap-2.5 mb-3"><span class="text-2xl">🌟</span><div><div class="flex flex-wrap items-center gap-2"><h3 class="text-lg font-extrabold text-amber-950">相手だけが選んだ強み（無自覚な強み）</h3><span class="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-extrabold">一番の収穫</span></div>
+          <p class="text-xs text-amber-800">自分では当たり前すぎて、強みに見えていないかもしれないところ。</p></div></div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${unaware.length ? unaware.map(id => resultCard(id, votes[id], total, votes[id] >= 2 ? 'border-amber-400' : 'border-amber-200', true)).join('') : empty('今回はありませんでした。')}</div></div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+        <div class="bg-emerald-50 rounded-3xl border border-emerald-200 p-5"><div class="flex items-center gap-2 mb-3"><span class="text-xl">✨</span><div><h3 class="text-base font-extrabold text-emerald-950">一致した強み（看板）</h3><p class="text-xs text-emerald-800">自分も周りも認める強み。任せ方にも活かせます。</p></div></div>
+          <div class="space-y-2.5">${matched.length ? matched.map(id => resultCard(id, votes[id], total, 'border-emerald-300', true)).join('') : empty('今回はありませんでした。')}</div></div>
+        <div class="bg-indigo-50 rounded-3xl border border-indigo-200 p-5"><div class="flex items-center gap-2 mb-3"><span class="text-xl">💡</span><div><h3 class="text-base font-extrabold text-indigo-950">自分だけが選んだ強み（まだ伝わっていない）</h3><p class="text-xs text-indigo-800">見せたい自分。伝え方・使い方のヒントに。</p></div></div>
+          <div class="space-y-2.5">${unsent.length ? unsent.map(id => resultCard(id, 0, total, 'border-indigo-200', false)).join('') : empty('ありません。自分の強みは、ちゃんと伝わっています。')}</div></div>
+      </div>
+      <p class="text-center text-xs font-bold text-slate-400">次は、進行役の合図でキャッチコピーづくりに進みます</p></div>`;
+  }
+
+  function typeButtons(cur, act, pid) {
+    return `<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">${TYPES.map(t => `<button data-act="${act}" data-type="${t.id}" ${pid ? `data-pid="${esc(pid)}"` : ''} class="p-3 rounded-2xl border-2 text-left ${cur === t.id ? 'border-indigo-600 bg-indigo-50' : 'border-slate-200 bg-slate-50'}">
+      <div class="flex items-center justify-between mb-1"><span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${t.badge}">${t.id}</span>${cur === t.id ? '<span class="text-xs font-extrabold text-indigo-600">選択中</span>' : ''}</div>
+      <p class="text-[11px] text-slate-600 leading-snug">${t.desc}</p></button>`).join('')}</div>`;
+  }
+  function suggestBox(sug, act, pid) {
+    if (!sug) return '<p class="text-xs text-slate-400">カードが選ばれていないので、候補は出せません。</p>';
+    return `<p class="text-xs font-bold text-slate-500 mb-2">言葉が浮かばないときの候補（カードの言葉から作った例）：</p><div class="space-y-2">${TYPES.map(t => `<button data-act="${act}" data-type="${t.id}" ${pid ? `data-pid="${esc(pid)}"` : ''} class="w-full text-left p-3 rounded-xl bg-violet-50 border border-violet-200 flex items-center justify-between gap-2">
+      <div><span class="inline-block px-2 py-0.5 rounded text-[10px] font-extrabold border mr-1.5 ${t.badge}">${t.id}</span><span class="text-xs sm:text-sm font-bold text-slate-800">${esc(sug[t.id])}</span></div><span class="text-xs font-extrabold text-violet-700 shrink-0">使って磨く →</span></button>`).join('')}</div>`;
+  }
+  function step6View() {
+    const me = S.view.me || {};
+    const cts = me.copyTargets || [];
+    const rec = S.received || [];
+    const approved = rec.filter(c => c.status === 'approved').length, rejected = rec.filter(c => c.status === 'rejected').length;
+    const peerDone = cts.filter(t => (S.mine.copies[t.pid] || {}).text).length;
+    const tab = (n, title, sub, on, red) => `<button data-act="copyTab" data-tab="${n}" class="p-2.5 rounded-2xl border-2 text-left ${on ? (red ? 'bg-rose-600 border-rose-600 text-white' : 'bg-indigo-600 border-indigo-600 text-white') : 'bg-white text-slate-700 border-slate-200'}">
+      <div class="text-[10px] font-bold opacity-80">6-${'①②③'[n - 1]}</div><div class="text-xs sm:text-sm font-extrabold">${title}</div><div class="text-[10px] mt-0.5 ${on ? 'opacity-80' : 'text-slate-400'}">${sub}</div></button>`;
+    let body = '';
+    if (S.copyTab === 1) {
+      body = `<div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div><h3 class="text-base sm:text-lg font-extrabold text-slate-900">① 自分で付けるキャッチコピー（見せたい自分）</h3><p class="text-xs text-slate-500">最後のシートで「相手が付けたコピー」と並びます。</p></div>
+        ${typeButtons(S.mine.selfCopy.type || '役割型', 'selfType')}
+        ${suggestBox(suggestions(selfTitles()), 'suggestSelf')}
+        <div><label class="block text-xs font-bold text-slate-600 mb-1.5">自分で付けるコピー（${LIMIT_COPY}字まで）</label>
+        <input type="text" maxlength="${LIMIT_COPY}" value="${esc(S.mine.selfCopy.text)}" data-input="selfCopy" placeholder="例：生徒のモヤモヤを、言葉にして返す人" class="w-full px-4 py-3 rounded-xl border-2 border-indigo-200 focus:border-indigo-500 outline-none text-sm sm:text-base font-extrabold text-slate-900" /></div></div>`;
+    } else if (S.copyTab === 2) {
+      if (!cts.length) body = '<div class="bg-white rounded-3xl border border-slate-200 p-6 text-center text-sm font-bold text-slate-500">今回は、コピーを書く担当の人はいません。①と③を進めましょう。</div>';
+      else {
+        if (!cts.some(t => t.pid === S.copyPeer)) S.copyPeer = cts[0].pid;
+        const t = cts.filter(x => x.pid === S.copyPeer)[0];
+        const c = peerCopy(t.pid);
+        body = `<div class="grid grid-cols-2 gap-2 mb-4">${cts.map(x => `<button data-act="copyPeer" data-pid="${esc(x.pid)}" class="p-3 rounded-2xl border-2 text-left text-sm font-extrabold ${x.pid === S.copyPeer ? 'bg-white border-indigo-600' : 'bg-white/70 border-slate-200'}">${esc(x.name)}さん ${(S.mine.copies[x.pid] || {}).text ? '<span class="text-emerald-600">✓</span>' : ''}</button>`).join('')}</div>
+        <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div><h3 class="text-base sm:text-lg font-extrabold text-slate-900">② ${esc(t.name)}さんへ贈るキャッチコピー</h3><p class="text-xs text-slate-500">誰が書いたかは伏せて届きます。<strong>相手が嬉しくなる言葉で。</strong>いじり・からかいは書かない。</p></div>
+          ${typeButtons(c.type || '役割型', 'peerType', t.pid)}
+          ${suggestBox(suggestions(peerTitles(t.pid)), 'suggestPeer', t.pid)}
+          <div><label class="block text-xs font-bold text-slate-600 mb-1.5">${esc(t.name)}さんへのコピー（${LIMIT_COPY}字まで）</label>
+          <input type="text" maxlength="${LIMIT_COPY}" value="${esc(c.text)}" data-input="peerCopy" data-pid="${esc(t.pid)}" placeholder="例：どんな場も、ふっと柔らかくする人" class="w-full px-4 py-3 rounded-xl border-2 border-indigo-200 focus:border-indigo-500 outline-none text-sm sm:text-base font-extrabold text-slate-900" /></div></div>`;
+      }
+    } else body = receivedView(false);
+    return `<div class="animate-fade-in">${header('STEP 6 / 17〜23分', 'キャッチコピーをつくって、届いたものを確かめる', '')}
+      <div class="grid grid-cols-3 gap-2 mb-5">${tab(1, '自分のコピー', S.mine.selfCopy.text ? '入力済 ✓' : '未入力', S.copyTab === 1)}${tab(2, '相手へ贈る', peerDone + '/' + cts.length + '名', S.copyTab === 2)}${tab(3, '届いたコピー', '承認' + approved + '／却下' + rejected, S.copyTab === 3, true)}</div>
+      ${body}</div>`;
+  }
+
+  function receivedView(withFinal) {
+    const rec = S.received;
+    if (!rec) return '<div class="py-10 text-center text-sm text-slate-500">読み込んでいます…</div>';
+    if (!rec.length) return `<div class="bg-white rounded-3xl border border-slate-200 p-6 text-center"><p class="text-sm font-bold text-slate-600">まだ届いていません。</p><p class="text-xs text-slate-400 mt-1">みんなが書き終えると、ここに自動で出てきます。</p></div>`;
+    return `<div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm"><h3 class="text-base font-extrabold text-slate-900 mb-1">${withFinal ? '届いたコピーから、最終コピーを1つ選ぶ' : '③ 届いたコピーを確かめる'}</h3>
+      <p class="text-xs text-slate-500 mb-4">${withFinal ? '承認したコピーから選べます。' : '承認したものだけがクイズとシートに出ます。ピンと来ないものは、理由なく却下してOK。'}</p>
+      <div class="space-y-3">${rec.map(c => {
+        const t = TYPES.filter(x => x.id === c.type)[0];
+        const isFinal = S.mine.final === c.id;
+        if (c.status === 'rejected') return `<div class="p-3 rounded-2xl border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between gap-2"><span class="text-xs font-bold text-slate-400">🚫 却下したコピー（誰にも出ません）</span><button data-act="status" data-id="${esc(c.id)}" data-value="rejected" class="text-xs font-bold text-slate-500 underline">元に戻す</button></div>`;
+        return `<div class="p-4 rounded-2xl border-2 ${isFinal ? 'border-indigo-600 bg-indigo-50' : c.status === 'approved' ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}">
+          <div class="flex items-center gap-1.5 mb-1.5">${t ? `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold border ${t.badge}">${t.id}</span>` : ''}${c.status === 'approved' ? '<span class="text-[11px] font-extrabold text-emerald-700">👍 承認済み</span>' : ''}${isFinal ? '<span class="text-[11px] font-extrabold text-indigo-700">⭐ 最終コピー</span>' : ''}</div>
+          <p class="text-sm sm:text-base font-extrabold text-slate-900">${esc(c.text)}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button data-act="status" data-id="${esc(c.id)}" data-value="approved" class="px-3 py-1.5 rounded-lg text-xs font-extrabold ${c.status === 'approved' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">👍 承認</button>
+            <button data-act="status" data-id="${esc(c.id)}" data-value="rejected" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-rose-50 text-rose-700 border border-rose-200">🚫 却下</button>
+            ${c.status === 'approved' ? `<button data-act="final" data-id="${esc(c.id)}" class="px-3 py-1.5 rounded-lg text-xs font-extrabold ${isFinal ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 border border-indigo-200'}">${isFinal ? '⭐ 最終に選択中' : '⭐ これを最終にする'}</button>` : ''}
+          </div></div>`;
+      }).join('')}</div></div>`;
+  }
+
+  function step7View() {
+    return `<div class="animate-fade-in">${header('STEP 7 / 23〜28分', '「誰のコピー？」クイズ', '', '')}
+      <div class="mb-5 p-5 rounded-3xl bg-gradient-to-r from-amber-50 to-rose-50 border-2 border-amber-300">
+        <p class="text-base sm:text-lg font-extrabold text-amber-950">📺 進行役の画面を見てください</p>
+        <p class="text-sm text-amber-900 mt-1">みんなが承認したコピーが1つずつ出ます。誰のコピーか、声に出して当てましょう。却下したコピーは出ません。</p></div>
+      ${receivedView(true)}</div>`;
+  }
+
+  function sheetView(sh, live) {
+    const chips = (arr, cls) => arr.length ? arr.map(o => {
+      const title = typeof o === 'string' ? o : o.title;
+      const c = cardByTitle(title);
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-extrabold ${cls}">${c ? esc(c.icon) : ''} ${esc(title)}${typeof o === 'object' ? ` <span class="opacity-60">${o.n}人</span>` : ''}</span>`;
+    }).join(' ') : '<span class="text-xs text-slate-400">なし</span>';
+    return `<div class="animate-fade-in max-w-3xl mx-auto">
+      <div class="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+        <div>${live ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-extrabold">STEP 8 / 28〜30分</span>' : ''}
+          <h2 class="mt-1 text-xl sm:text-2xl font-extrabold text-slate-900">1on1 持ち帰りシート</h2>
+          <p class="text-xs text-slate-500">印刷・PDF保存できます。あとから「これまでの結果」でも見られます。</p></div>
+        <button data-act="print" class="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-extrabold">🖨️ 印刷・PDF保存</button></div>
+      <div id="print-sheet-area" class="bg-white rounded-3xl border-2 border-slate-200 shadow-xl overflow-hidden">
+        <div class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between gap-3"><div><div class="text-xs text-slate-300">${esc(sh.sessionName)}${sh.closedAt ? '｜' + esc(sh.closedAt) : ''}</div><div class="text-lg font-extrabold">${esc(sh.name)}さん</div></div>
+          <div class="text-[11px] text-emerald-300">🔒 本人の持ち物（人事評価に使いません）</div></div>
+        <div class="p-5 sm:p-6 space-y-5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="p-4 rounded-2xl bg-indigo-50 border border-indigo-200"><div class="text-[11px] font-extrabold text-indigo-700 mb-1">自分で付けたコピー（見せたい自分）${sh.selfCopy.type ? '｜' + esc(sh.selfCopy.type) : ''}</div><div class="text-base font-extrabold text-slate-900">${esc(sh.selfCopy.text) || '<span class="text-slate-400 text-sm">（未記入）</span>'}</div></div>
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200"><div class="text-[11px] font-extrabold text-amber-800 mb-1">相手が付けたコピー（見られている自分）${sh.finalCopy.type ? '｜' + esc(sh.finalCopy.type) : ''}</div><div class="text-base font-extrabold text-slate-900">${esc(sh.finalCopy.text) || '<span class="text-slate-400 text-sm">（選ばなかった）</span>'}</div></div>
+          </div>
+          <div><div class="text-xs font-extrabold text-slate-500 mb-1.5">🌟 無自覚な強み（相手だけが選んだ）｜${sh.voters}人が選んでくれました</div>${chips(sh.unaware, 'bg-amber-50 text-amber-900 border-amber-200')}</div>
+          <div><div class="text-xs font-extrabold text-slate-500 mb-1.5">✨ 一致した強み</div>${chips(sh.matched, 'bg-emerald-50 text-emerald-800 border-emerald-200')}</div>
+          <div><div class="text-xs font-extrabold text-slate-500 mb-1.5">💡 まだ伝わっていない強み（自分だけ）</div>${chips(sh.uncommunicated, 'bg-indigo-50 text-indigo-800 border-indigo-200')}</div>
+          <div><div class="text-xs font-extrabold text-slate-500 mb-1.5">🎯 予想が当たったカード</div>${chips(sh.guessHits, 'bg-slate-50 text-slate-700 border-slate-200')}</div>
+          <div><label class="block text-xs font-extrabold text-slate-500 mb-1.5">1on1で話したいこと（メモ・${LIMIT_MEMO}字まで）</label>
+            <textarea rows="3" maxlength="${LIMIT_MEMO}" data-input="memo" placeholder="例：「ピンチでも冷静」を、どんな仕事で活かせそうか聞いてみる" class="w-full p-3.5 rounded-2xl border border-slate-300 outline-none text-sm text-slate-800 bg-slate-50">${esc(sh.memo)}</textarea></div>
+        </div></div></div>`;
+  }
+
+  function historyView() {
+    const list = S.history || [];
+    const back = `<button data-act="backToWork" class="no-print px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold">← はじめの画面へ</button>`;
+    if (!list.length) return `<div class="max-w-md mx-auto py-12 text-center"><p class="text-sm font-bold text-slate-600">まだ結果がありません。</p><div class="mt-4">${back}</div></div>`;
+    const h = list[S.historyIdx] || list[0];
+    S.sid = h.sessionId;
+    const tabs = list.length > 1 ? `<div class="no-print flex flex-wrap gap-2 mb-4">${list.map((x, i) => `<button data-act="historyPick" data-idx="${i}" class="px-3 py-1.5 rounded-full border text-xs font-bold ${x === h ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}">${esc(x.closedAt)} ${esc(x.sessionName)}</button>`).join('')}</div>` : '';
+    return `<div class="no-print mb-4 flex items-center justify-between gap-2"><p class="text-sm font-extrabold text-slate-700">ワークは終わりました。お疲れさまでした！</p>${back}</div>${tabs}${sheetView(h, false)}`;
+  }
+
+  return { start };
+})();
+App.start();
+</script>
+</body>
+</html>
