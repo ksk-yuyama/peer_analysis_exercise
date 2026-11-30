@@ -17,7 +17,14 @@
 
 共有ドライブ `23_社内使用アプリ/05_他己分析アプリ/`
 https://drive.google.com/drive/folders/1CTaR6hy6mxfkm7wEv5JGVTmbFFhFgc0e
-（`01_UI案`／`02_本番`／`03_仕様・メモ` はまだない。いまは引継ぎ書と 30.html がフォルダ直下にある）
+
+| フォルダ | 持ち主 | ID |
+|---|---|---|
+| `01_UI案/` | Gemini | `178nszQi-HMcGueysLAlJ6uDuxWc36dXL` |
+| `02_本番/` | Claude | `1xmJJsomhjchfGVm7JXdZPdynajKU9LWn`（2026-11-30 に Code.js・Seed.js・index.html・Host.html・appsscript.json の写し） |
+| `03_仕様・メモ/` | 共通 | `1B-3hyXsBwHyYDoHOly3QhYjtnu9QTfM5` |
+
+引継ぎ書と 30.html はフォルダの直下のまま（Claude の権限では動かせない。01／03 へ移すのは湯山さん）
 
 ## 構成
 
@@ -80,7 +87,15 @@ https://drive.google.com/drive/folders/1CTaR6hy6mxfkm7wEv5JGVTmbFFhFgc0e
 
 ## 公開
 
-**未公開**（湯山さんの確認待ち）
+公開中（2026-11-30、デプロイ @1「v1 社内公開」。ドメイン内）
+
+- 参加者：https://script.google.com/a/macros/aoaoi.jp/s/AKfycbygocm9MDdqSNS7ezoQWTWDL1fMmeHJTgd2WfpKqHJgY1jiqCpOkePA7qOSt4znZV2LPg/exec
+- 進行役：上のURLの末尾に `?mode=host`（yuyama@aoaoi.jp だけ）
+- デプロイID：`AKfycbygocm9MDdqSNS7ezoQWTWDL1fMmeHJTgd2WfpKqHJgY1jiqCpOkePA7qOSt4znZV2LPg`
+- エディタ：https://script.google.com/d/1-RzbHQ_10R3MjsxPLDyeW1YVJpfhqUYUZojNMQK5d5JCiFL4RTlvPpzm/edit
+- 更新するとき：`clasp push` → `clasp create-deployment -i AKfycbygocm9MDdqSNS7ezoQWTWDL1fMmeHJTgd2WfpKqHJgY1jiqCpOkePA7qOSt4znZV2LPg -d "説明"`（URLを変えない）
+- 配るときは「社用アカウントで開いてください」と添える
+- **残り（湯山さん）**：エディタで `setupSheets` を実行して権限を承認／2〜3人で通しで試す／GitHub の非公開リポジトリを作る
 
 ### 初回の公開手順（湯山さんのアカウントで）
 
